@@ -3,6 +3,60 @@ document.addEventListener("DOMContentLoaded", () => {
   const activitySelect = document.getElementById("activity");
   const signupForm = document.getElementById("signup-form");
   const messageDiv = document.getElementById("message");
+  const participantLists = new Map();
+  const availabilityCounts = new Map();
+
+  function updateAvailability(activity) {
+    const participantsList = participantLists.get(activity);
+    const availability = availabilityCounts.get(activity);
+    if (participantsList && availability) {
+      availability.element.textContent =
+        `${availability.maxParticipants - participantsList.children.length} spots left`;
+    }
+  }
+
+  function addParticipantRow(email, activity, participantsList) {
+    const participant = document.createElement("li");
+
+    const participantEmail = document.createElement("span");
+    participantEmail.textContent = email;
+    participant.appendChild(participantEmail);
+
+    const removeButton = document.createElement("button");
+    removeButton.type = "button";
+    removeButton.className = "remove-participant-button";
+    removeButton.textContent = "×";
+    removeButton.setAttribute("aria-label", `Remove ${email} from ${activity}`);
+    removeButton.title = `Remove ${email}`;
+    removeButton.addEventListener("click", async () => {
+      try {
+        const response = await fetch(
+          `/activities/${encodeURIComponent(activity)}/participants?email=${encodeURIComponent(email)}`,
+          { method: "DELETE" }
+        );
+        const result = await response.json();
+
+        if (!response.ok) {
+          messageDiv.textContent = result.detail || "Unable to unregister participant";
+          messageDiv.className = "error";
+        } else {
+          participant.remove();
+          updateAvailability(activity);
+          messageDiv.textContent = result.message;
+          messageDiv.className = "success";
+        }
+
+        messageDiv.classList.remove("hidden");
+      } catch (error) {
+        messageDiv.textContent = "Failed to unregister participant. Please try again.";
+        messageDiv.className = "error";
+        messageDiv.classList.remove("hidden");
+        console.error("Error unregistering participant:", error);
+      }
+    });
+    participant.appendChild(removeButton);
+    participantsList.appendChild(participant);
+  }
 
   // Function to fetch activities from API
   async function fetchActivities() {
@@ -24,8 +78,28 @@ document.addEventListener("DOMContentLoaded", () => {
           <h4>${name}</h4>
           <p>${details.description}</p>
           <p><strong>Schedule:</strong> ${details.schedule}</p>
-          <p><strong>Availability:</strong> ${spotsLeft} spots left</p>
+          <p><strong>Availability:</strong> <span class="availability-count">${spotsLeft} spots left</span></p>
         `;
+
+        const participantsSection = document.createElement("div");
+        participantsSection.className = "participants-section";
+
+        const participantsHeading = document.createElement("h5");
+        participantsHeading.textContent = "Participants";
+        participantsSection.appendChild(participantsHeading);
+
+        const participantsList = document.createElement("ul");
+        participantsList.className = "participants-list";
+        details.participants.forEach((email) => {
+          addParticipantRow(email, name, participantsList);
+        });
+        participantsSection.appendChild(participantsList);
+        activityCard.appendChild(participantsSection);
+        participantLists.set(name, participantsList);
+        availabilityCounts.set(name, {
+          element: activityCard.querySelector(".availability-count"),
+          maxParticipants: details.max_participants,
+        });
 
         activitiesList.appendChild(activityCard);
 
@@ -61,6 +135,11 @@ document.addEventListener("DOMContentLoaded", () => {
       if (response.ok) {
         messageDiv.textContent = result.message;
         messageDiv.className = "success";
+        const participantsList = participantLists.get(activity);
+        if (participantsList) {
+          addParticipantRow(email, activity, participantsList);
+          updateAvailability(activity);
+        }
         signupForm.reset();
       } else {
         messageDiv.textContent = result.detail || "An error occurred";
